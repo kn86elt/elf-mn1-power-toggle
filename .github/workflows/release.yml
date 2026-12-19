@@ -1,0 +1,81 @@
+name: Release
+
+# Push a tag like v0.1.0, or a branch like release/v0.1.0 (the branch is
+# deleted after the release is created). Either way this builds the exe on
+# Windows and publishes a GitHub Release with a zip + SHA256 checksum.
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "release/v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag to release (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/heads/release/* ]]; then
+            echo "tag=${GITHUB_REF_NAME#release/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate icon
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python make_icon.py
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build
+        shell: cmd
+        run: |
+          rc /nologo ElfMn1Toggle.rc
+          cl /O2 /W3 /DUNICODE /D_UNICODE ElfMn1Toggle.c ElfMn1Toggle.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib comctl32.lib /OUT:ElfMn1Toggle.exe
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          Compress-Archive -Path ElfMn1Toggle.exe, README.md, LICENSE `
+            -DestinationPath "ElfMn1Toggle-$tag.zip"
+          Get-FileHash "ElfMn1Toggle-$tag.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  ElfMn1Toggle-$tag.zip" } |
+            Out-File -Encoding ascii "ElfMn1Toggle-$tag.zip.sha256"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ElfMn1Toggle ${{ steps.version.outputs.tag }}
+          files: |
+            ElfMn1Toggle-${{ steps.version.outputs.tag }}.zip
+            ElfMn1Toggle-${{ steps.version.outputs.tag }}.zip.sha256
+          generate_release_notes: true
+
+      - name: Delete release branch
+        if: startsWith(github.ref, 'refs/heads/release/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/${{ github.ref_name }}" || true
