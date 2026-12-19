@@ -1,4 +1,4 @@
-/*
+﻿/*
  * ElfMn1Toggle - Sony ELF-MN1 (SR Display MN) display disconnect/reconnect
  *
  * Lightweight Windows tray tool. Disconnecting the display in Windows puts
