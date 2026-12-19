@@ -1,0 +1,9 @@
+*.exe
+*.obj
+*.res
+*.zip
+*.sha256
+state.bin
+log.txt
+icon.png
+ElfMn1Toggle.ico
